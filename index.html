@@ -1023,11 +1023,11 @@
       body { height: auto; min-height: 100vh; overflow: visible; }
       .page { flex: none; overflow: visible; }
 
-      #nav { padding: 0 12px; overflow-x: auto; scrollbar-width: none; }
-      #nav::-webkit-scrollbar { display: none; }
-      #nav-logo { margin-right: 16px; font-size: 1.05rem; }
-      .nav-tab { padding: 0 12px; min-height: 48px; }
-      #nav-users { gap: 8px; }
+      #nav { flex-wrap: wrap; padding: 0; overflow-x: visible; position: sticky; top: 0; }
+      #nav::before { content: ''; flex-basis: 100%; height: 0; order: 2; }
+      #nav-logo { order: 1; margin-right: 0; padding-left: 14px; font-size: 1.05rem; min-height: 48px; display: flex; align-items: center; }
+      .nav-tab { order: 3; flex: 1 1 0; justify-content: center; min-width: 0; white-space: nowrap; padding: 0 4px; min-height: 46px; }
+      #nav-users { order: 1; margin-left: auto; gap: 8px; padding-right: 12px; min-height: 48px; }
 
       #page-home { overflow-y: visible; padding: 16px 14px 32px; }
       #collage-frame { flex: none; min-height: 260px; }
@@ -1046,7 +1046,10 @@
       #page-music { flex-direction: column; overflow: visible; }
       #music-sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border); flex: none; }
       #music-form-wrap { overflow: visible; }
+      #music-sidebar-header { min-height: 52px; padding: 14px 16px; }
       #music-feed-wrap { overflow: visible; padding: 20px 16px 40px; }
+      .music-entry-header { flex-wrap: wrap; }
+      .spotify-embed-wrap iframe { display: block; }
     }
 
     /* ═══════════════════════════════
@@ -1057,8 +1060,9 @@
       input, textarea { font-size: 16px; }
 
       #nav { min-height: 48px; }
-      .nav-tab { font-size: 0.72rem; padding: 0 10px; min-height: 48px; }
-      #nav-logo { font-size: 1rem; margin-right: 10px; }
+      .nav-tab { font-size: 0.72rem; padding: 0 4px; min-height: 46px; }
+      #nav-logo { font-size: 1rem; margin-right: 0; padding-left: 12px; }
+      .nav-user-pill { padding: 3px 9px 3px 7px; font-size: 0.7rem; }
 
       .overlay-screen { padding: 20px; gap: 12px; }
       .overlay-screen h2 { font-size: 1.45rem; }
@@ -1075,6 +1079,9 @@
       #ctrl-who { margin-left: 0; width: 100%; }
 
       #music-feed-wrap { padding: 16px 12px 32px; }
+      .music-entry-header { padding: 12px 14px 6px; }
+      .music-entry-body { padding: 0 14px 13px; }
+      #music-feed-title { font-size: 1.25rem; }
     }
   </style>
 </head>
@@ -2022,6 +2029,16 @@
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('sw.js');
       });
+    }
+  </script>
+  <script>
+    // Start the share-a-song form collapsed on small screens so the feed is visible first.
+    // Tapping the "share a song" header expands it (toggleMusicForm).
+    if (window.matchMedia('(max-width: 900px)').matches) {
+      var mw = document.getElementById('music-form-wrap');
+      var mt = document.getElementById('music-sidebar-toggle');
+      if (mw) mw.classList.add('hidden');
+      if (mt) mt.classList.add('collapsed');
     }
   </script>
 </body>
