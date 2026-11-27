@@ -423,8 +423,6 @@
       pointer-events: none;
     }
 
-    .person-photo-empty .photo-icon { font-size: 1.6rem; opacity: 0.35; }
-
     .person-photo-overlay {
       position: absolute;
       inset: 0;
@@ -658,8 +656,6 @@
       color: rgba(255, 255, 255, 0.75);
     }
 
-    .share-icon { font-size: 2.5rem; opacity: 0.5; }
-
     .screenshare-placeholder p {
       font-size: 0.85rem;
       line-height: 1.7;
@@ -684,7 +680,6 @@
       padding: 20px;
       z-index: 1;
     }
-    #watch-placeholder .watch-icon { font-size: 3rem; opacity: 0.4; }
     #watch-placeholder p { font-size: 0.88rem; max-width: 280px; line-height: 1.7; }
 
     #watch-controls {
@@ -739,7 +734,24 @@
       letter-spacing: 0.1em;
       text-transform: uppercase;
       color: var(--text-dim);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+      min-height: 44px;
     }
+
+    #watch-chat-toggle {
+      font-size: 0.65rem;
+      color: var(--text-dim);
+      transition: transform 0.2s;
+    }
+    #watch-chat-toggle.collapsed { transform: rotate(180deg); }
+
+    #watch-chat.collapsed .chat-box,
+    #watch-chat.collapsed #watch-online,
+    #watch-chat.collapsed .chat-input-row { display: none; }
 
     #watch-online {
       padding: 8px 16px 10px;
@@ -1044,6 +1056,7 @@
       #watch-main { overflow: visible; flex: none; }
       #watch-frame-wrap { min-height: 320px; aspect-ratio: 16 / 9; flex: none; }
       #watch-chat { width: 100%; border-left: none; border-top: 1px solid var(--border); min-height: 360px; flex: none; }
+      #watch-chat.collapsed { min-height: 0; }
       #watch-chat .chat-box { min-height: 220px; }
 
       #page-music { flex-direction: column; overflow: visible; }
@@ -1153,7 +1166,6 @@
       </div>
       <div class="person-photo-wrap" id="jess-photo-wrap">
         <div class="person-photo-empty" id="jess-photo-empty">
-          <span class="photo-icon">🖼</span>
           <span>no photo yet</span>
         </div>
         <img id="jess-img" src="" alt="Jess" class="empty-img" />
@@ -1181,7 +1193,6 @@
       </div>
       <div class="person-photo-wrap" id="eesa-photo-wrap">
         <div class="person-photo-empty" id="eesa-photo-empty">
-          <span class="photo-icon">🖼</span>
           <span>no photo yet</span>
         </div>
         <img id="eesa-img" src="" alt="Eesa" class="empty-img" />
@@ -1207,9 +1218,9 @@
   <div id="watch-main">
     <!-- Source mode tabs -->
     <div id="watch-source-tabs">
-      <div class="source-tab active" data-source="youtube">▶ youtube</div>
-      <div class="source-tab" data-source="anylink">🔗 any link</div>
-      <div class="source-tab" data-source="screenshare">🖥 screen share</div>
+      <div class="source-tab active" data-source="youtube">youtube</div>
+      <div class="source-tab" data-source="anylink">any link</div>
+      <div class="source-tab" data-source="screenshare">screen share</div>
     </div>
  
     <!-- URL bar (shown for youtube + anylink) -->
@@ -1222,7 +1233,6 @@
     <!-- Frame -->
     <div id="watch-frame-wrap">
       <div id="watch-placeholder">
-        <div class="watch-icon">▶</div>
         <p>paste a youtube link above and hit load — it syncs for both of you</p>
       </div>
       <div id="yt-player-container" style="display:none;width:100%;height:100%;"></div>
@@ -1235,7 +1245,6 @@
       <!-- Screen share panel -->
       <div id="screenshare-panel">
         <div class="screenshare-placeholder" id="screenshare-placeholder">
-          <div class="share-icon">🖥</div>
           <p>share your screen so you can both watch together from any source</p>
           <button class="btn primary" id="start-screenshare-btn">start sharing</button>
           <div class="screenshare-note">note: screen share only shows on your device. paste the any-link tab for your friend to watch with you, or use this to mirror your own screen locally.</div>
@@ -1256,7 +1265,7 @@
  
   <!-- Chat sidebar -->
   <div id="watch-chat">
-    <div id="watch-chat-header">live chat</div>
+    <div id="watch-chat-header" onclick="toggleWatchChat()"><span>live chat</span><span id="watch-chat-toggle">▲</span></div>
     <div id="watch-online"></div>
     <div class="chat-box" id="watch-chat-box" style="flex:1;"></div>
     <div class="chat-input-row">
@@ -2044,6 +2053,20 @@
       var mt = document.getElementById('music-sidebar-toggle');
       if (mw) mw.classList.add('hidden');
       if (mt) mt.classList.add('collapsed');
+    }
+    // Watch party live chat: tap the "live chat" header to collapse/expand.
+    // Starts collapsed on small screens so the video is visible first.
+    window.toggleWatchChat = function() {
+      var c = document.getElementById('watch-chat');
+      var t = document.getElementById('watch-chat-toggle');
+      var isHidden = c.classList.toggle('collapsed');
+      if (t) t.classList.toggle('collapsed', isHidden);
+    };
+    if (window.matchMedia('(max-width: 900px)').matches) {
+      var wc = document.getElementById('watch-chat');
+      var wt = document.getElementById('watch-chat-toggle');
+      if (wc) wc.classList.add('collapsed');
+      if (wt) wt.classList.add('collapsed');
     }
   </script>
 </body>
