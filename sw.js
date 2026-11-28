@@ -1,6 +1,6 @@
-// nd3rwiggin service worker — caches the same-origin app shell only.
+// alhadiqa service worker — caches the same-origin app shell only.
 // Firebase, Google Fonts and all other cross-origin requests are network-only.
-const CACHE_NAME = "nd3rwiggin-v2";
+const CACHE_NAME = "alhadiqa-v3";
 const APP_SHELL = [
   "./",
   "index.html",
