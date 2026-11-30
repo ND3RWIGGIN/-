@@ -372,7 +372,7 @@
     .gallery-photo img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       display: block;
     }
     .gallery-photo.empty {
@@ -512,7 +512,7 @@
     .person-photo-wrap img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
       display: block;
       transition: opacity 0.2s;
     }
@@ -1715,17 +1715,10 @@
           if (!text) return;
           const now = Date.now();
           const quoteRef = ref(db, "quotes/" + uid);
-          const snap = await get(quoteRef);
-          const d = snap.val();
-          if (d && isSameDay(d.timestamp, now)) {
-            msg.textContent = "one quote per day ✦";
-            setTimeout(() => { msg.textContent = ""; }, 3000);
-          } else {
-            await set(quoteRef, { text, timestamp: now });
-            textarea.value = "";
-            msg.textContent = "posted ✦";
-            setTimeout(() => { msg.textContent = ""; }, 2000);
-          }
+          await set(quoteRef, { text, timestamp: now });
+          textarea.value = "";
+          msg.textContent = "posted ✦";
+          setTimeout(() => { msg.textContent = ""; }, 2000);
         };
         document.getElementById("quote-textarea-" + uid).onkeydown = e => {
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) document.getElementById("quote-submit-" + uid).click();
@@ -1770,6 +1763,7 @@
           await set(ref(db, "photos/" + uid), { imageBase64: b64, timestamp: Date.now() });
           msg.textContent = "uploaded ✦";
           setTimeout(() => { msg.textContent = ""; }, 2500);
+          if (window.promptDailyQuote) window.promptDailyQuote(uid);
         };
         reader.readAsDataURL(file);
         e.target.value = "";
@@ -2214,6 +2208,73 @@
       if (wt) wt.classList.add('collapsed');
     }
   </script>
+  <script>
+    // ─── QUOTE PROMPT: after a daily photo upload, ask for the quote to tie to it ───
+    // window.promptDailyQuote(uid) shows a small modal; Save fills the existing quote
+    // textarea for that uid and clicks its submit button, reusing the module script's
+    // own save path. It never writes to Firebase directly. Skip / backdrop / Escape
+    // just closes the modal, and an empty quote is treated like Skip.
+    window.promptDailyQuote = (function () {
+      var modal = null, input = null, currentUid = null;
+      var CSS = '#quote-prompt-modal{position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:rgba(10,18,40,0.72);padding:20px;box-sizing:border-box}' +
+        '#quote-prompt-modal.open{display:flex}' +
+        '#quote-prompt-card{width:100%;max-width:380px;background:var(--surface);color:var(--text);border:1px solid var(--border-strong);border-radius:var(--radius);box-shadow:var(--shadow);padding:20px;box-sizing:border-box}' +
+        '#quote-prompt-title{font-family:\'DM Serif Display\',serif;font-size:1.3rem;margin:0 0 12px}' +
+        '#quote-prompt-input{width:100%;box-sizing:border-box;background:var(--bg2);color:var(--text);border:1px solid var(--border-strong);border-radius:10px;padding:10px 12px;font:inherit;font-size:1rem;resize:vertical}' +
+        '#quote-prompt-input::placeholder{color:var(--text-dim)}' +
+        '#quote-prompt-actions{display:flex;gap:10px;margin-top:14px}' +
+        '#quote-prompt-save,#quote-prompt-skip{flex:1;padding:10px 12px;border-radius:10px;font:inherit;font-size:1rem;cursor:pointer}' +
+        '#quote-prompt-save{background:#ffffff;color:var(--navy);border:1px solid #ffffff}' +
+        '#quote-prompt-skip{background:transparent;color:var(--text);border:1px solid var(--border-strong)}';
+      function build() {
+        var style = document.createElement('style');
+        style.textContent = CSS;
+        document.head.appendChild(style);
+        modal = document.createElement('div');
+        modal.id = 'quote-prompt-modal';
+        modal.innerHTML =
+          '<div id="quote-prompt-card" role="dialog" aria-label="Add a quote for this photo">' +
+            '<h3 id="quote-prompt-title">Add a quote for this photo</h3>' +
+            '<textarea id="quote-prompt-input" rows="3" placeholder="your quote for today\u2026"></textarea>' +
+            '<div id="quote-prompt-actions">' +
+              '<button type="button" id="quote-prompt-skip">Skip</button>' +
+              '<button type="button" id="quote-prompt-save">Save quote</button>' +
+            '</div>' +
+          '</div>';
+        document.body.appendChild(modal);
+        input = document.getElementById('quote-prompt-input');
+        modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
+        document.getElementById('quote-prompt-skip').addEventListener('click', close);
+        document.getElementById('quote-prompt-save').addEventListener('click', save);
+        input.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) save();
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && modal.classList.contains('open')) close();
+        });
+      }
+      function close() {
+        if (modal) modal.classList.remove('open');
+        currentUid = null;
+      }
+      function save() {
+        var text = input.value.trim();
+        var uid = currentUid;
+        close();
+        if (!text || !uid) return;
+        var textarea = document.getElementById('quote-textarea-' + uid);
+        var submit = document.getElementById('quote-submit-' + uid);
+        if (textarea && submit) { textarea.value = text; submit.click(); }
+      }
+      return function (uid) {
+        if (!modal) build();
+        currentUid = uid;
+        input.value = '';
+        modal.classList.add('open');
+        setTimeout(function () { input.focus(); }, 50);
+      };
+    })();
+  </script>
   <script src="https://www.gstatic.com/firebasejs/11.9.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/11.9.1/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/11.9.1/firebase-database-compat.js"></script>
@@ -2318,22 +2379,43 @@
         ]).then(function (res) {
           var quotes = res[0].val() || {};
           var photos = res[1].val() || {};
+          var now = Date.now();
           var checks = [];
           var writes = {};
-          Object.keys(quotes).forEach(function (uid) {
-            var q = quotes[uid];
-            if (!q || !q.timestamp) return;
-            var key = dayKey(new Date(q.timestamp));
+          // A day is archived when EITHER a quote or a photo exists for that uid.
+          // A quote and a photo are only paired when they are from the SAME day;
+          // otherwise each is archived under its own day (other field left blank).
+          // An existing entry is overwritten only when the current post for that
+          // day is NEWER (larger timestamp) than the archived one.
+          var uids = {};
+          Object.keys(quotes).forEach(function (u) { uids[u] = true; });
+          Object.keys(photos).forEach(function (u) { uids[u] = true; });
+          Object.keys(uids).forEach(function (uid) {
+            var q = quotes[uid] || null;
             var p = photos[uid] || null;
-            checks.push(db.ref('dailyHistory/' + uid + '/' + key).once('value').then(function (s) {
-              if (!s.exists()) {
-                writes[uid + '/' + key] = {
-                  quote: q.text || '',
-                  photo: p && p.imageBase64 ? p.imageBase64 : '',
-                  timestamp: q.timestamp
-                };
-              }
-            }));
+            var hasQuote = !!(q && q.text);
+            var hasPhoto = !!(p && p.imageBase64);
+            if (!hasQuote && !hasPhoto) return;
+            var qTs = (q && q.timestamp) || now;
+            var pTs = (p && p.timestamp) || now;
+            var qDay = hasQuote ? dayKey(new Date(qTs)) : null;
+            var pDay = hasPhoto ? dayKey(new Date(pTs)) : null;
+            var candidates = {};
+            if (hasQuote && hasPhoto && qDay === pDay) {
+              candidates[qDay] = { quote: q.text, photo: p.imageBase64, timestamp: Math.max(qTs, pTs) };
+            } else {
+              if (hasQuote) candidates[qDay] = { quote: q.text, photo: '', timestamp: qTs };
+              if (hasPhoto) candidates[pDay] = { quote: '', photo: p.imageBase64, timestamp: pTs };
+            }
+            Object.keys(candidates).forEach(function (day) {
+              var entry = candidates[day];
+              checks.push(db.ref('dailyHistory/' + uid + '/' + day).once('value').then(function (s) {
+                var old = s.exists() ? (s.val() || {}) : null;
+                if (!old || (old.timestamp || 0) < entry.timestamp) {
+                  writes[uid + '/' + day] = entry;
+                }
+              }));
+            });
           });
           return Promise.all(checks).then(function () {
             return Object.keys(writes).length ? db.ref('dailyHistory').update(writes) : null;
