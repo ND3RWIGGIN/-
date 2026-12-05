@@ -246,6 +246,48 @@
       flex-shrink: 0;
     }
 
+    /* ── PUSH NOTIFICATION BANNER ── */
+    #push-banner {
+      width: 100%;
+      max-width: 900px;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      font-size: 0.9rem;
+      color: var(--text);
+      flex-shrink: 0;
+    }
+    #push-banner[hidden] { display: none; }
+    #push-banner-text { flex: 1; min-width: 0; }
+    #push-banner-enable {
+      background: #ffffff;
+      color: var(--navy);
+      border: 1px solid #ffffff;
+      border-radius: 10px;
+      padding: 8px 14px;
+      font: inherit;
+      font-size: 0.9rem;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    #push-banner-dismiss {
+      background: transparent;
+      border: none;
+      color: var(--text-dim);
+      font: inherit;
+      font-size: 0.9rem;
+      cursor: pointer;
+      padding: 8px 4px;
+      flex-shrink: 0;
+    }
+
     .chat-box {
       flex: 1;
       overflow-y: auto;
@@ -1327,6 +1369,12 @@
  
   </div>
  
+  <div id="push-banner" hidden>
+    <span id="push-banner-text">Get notified when someone messages you.</span>
+    <button id="push-banner-enable" type="button">turn on</button>
+    <button id="push-banner-dismiss" type="button">not now</button>
+  </div>
+
   <div id="chat-wrap">
     <div class="chat-box" id="home-chat-box"></div>
     <div class="chat-input-row">
@@ -1491,6 +1539,12 @@
   const app = initializeApp(firebaseConfig);
   const db = getDatabase(app);
   const auth = getAuth(app);
+
+  // ─── PUSH NOTIFICATIONS ───
+  // VAPID public key for Web Push. The matching private key lives ONLY in the
+  // Cloudflare Worker secret (see ~/workspace/alhadiqa-push/secrets.txt) —
+  // never put it in the app code.
+  const VAPID_PUBLIC_KEY = "BEAXtkCbCaDFYnm4ys3KCTRIom8vw6AsyM96n5MGnapxW0Hf5YGHwGxWcPWJmLgNFw7QOUfhSVYC_TBqHYJaovM";
  
   const lockScreen = document.getElementById("lock-screen");
   const authScreen = document.getElementById("auth-screen");
@@ -1535,6 +1589,81 @@
     setupWatchParty();
     setupMusicPage();
     setupCollage();
+    setupPushNotifications();
+  }
+
+  // ─── PUSH NOTIFICATIONS ───
+  // Ask once (dismissible banner) whether to get a phone notification when the
+  // other person messages. The subscription is stored in the Realtime Database
+  // at pushSubscriptions/<uid>; a Cloudflare Worker watches the chat and sends
+  // the push via VAPID. Silent no-op where push is unsupported.
+  function urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const raw = atob(base64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  async function setupPushNotifications() {
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return;
+      if (localStorage.getItem("alhadiqa-push-dismissed") === "1") return;
+      const banner = document.getElementById("push-banner");
+      if (!banner) return;
+      const reg = await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      const subRef = ref(db, "pushSubscriptions/" + currentUser.uid);
+      if (existing) {
+        // Keep the stored subscription in sync with the browser's current one.
+        const snap = await get(subRef);
+        const stored = snap.val();
+        if (!stored || stored.endpoint !== existing.endpoint) {
+          const json = existing.toJSON();
+          await set(subRef, {
+            name: currentUser.email.split("@")[0],
+            endpoint: existing.endpoint,
+            keys: json.keys,
+            updatedAt: Date.now()
+          });
+        }
+        return; // already subscribed — no banner
+      }
+      // No subscription yet: show the banner.
+      banner.hidden = false;
+      document.getElementById("push-banner-dismiss").onclick = () => {
+        localStorage.setItem("alhadiqa-push-dismissed", "1");
+        banner.hidden = true;
+      };
+      document.getElementById("push-banner-enable").onclick = async () => {
+        try {
+          const permission = await Notification.requestPermission();
+          if (permission !== "granted") {
+            localStorage.setItem("alhadiqa-push-dismissed", "1");
+            banner.hidden = true;
+            return;
+          }
+          const sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+          });
+          const json = sub.toJSON();
+          await set(subRef, {
+            name: currentUser.email.split("@")[0],
+            endpoint: sub.endpoint,
+            keys: json.keys,
+            updatedAt: Date.now()
+          });
+          banner.hidden = true;
+        } catch (e) {
+          // Subscription failed (e.g. user backed out) — hide the banner quietly.
+          banner.hidden = true;
+        }
+      };
+    } catch (e) {
+      // Push unsupported or unavailable — fail silently.
+    }
   }
  
   // ─── COLLAGE ───
@@ -1555,6 +1684,12 @@
         document.getElementById("page-" + tab.dataset.page).classList.add("active");
       };
     });
+    // Deep link: ?tab=home|watch|music|daily opens that tab (used by push notifications).
+    const tabParam = new URLSearchParams(location.search).get("tab");
+    if (["home", "watch", "music", "daily"].includes(tabParam)) {
+      const target = document.querySelector('.nav-tab[data-page="' + tabParam + '"]');
+      if (target) target.click();
+    }
   }
  
   // ─── PRESENCE with last-seen ───
@@ -2275,17 +2410,17 @@
       };
     })();
   </script>
-  <script src="https://www.gstatic.com/firebasejs/11.9.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/11.9.1/firebase-auth-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/11.9.1/firebase-database-compat.js"></script>
-  <script>
-    // ─── GALLERY: daily history (Firebase compat SDK, separate from the module script) ───
+  <script type="module">
+    // ─── GALLERY: daily history (Firebase MODULAR SDK, same app as the module script) ───
     // Reads the current daily posts from quotes/<uid> and photos/<uid>, archives each
     // day's post into dailyHistory/<uid>/<YYYY-MM-DD>, renders one date per slide,
     // and wipes dailyHistory entries from earlier months. Only dailyHistory is ever
     // written or deleted here — quotes/, photos/ and everything else are untouched.
-    // The module script owns the Firebase app; this script waits for it to exist and
-    // reuses it (same app, same signed-in user) so there is no duplicate-app error.
+    // Uses the same 11.9.1 ESM imports as the main module script, so the browser
+    // dedupes them and this module shares the main script's Firebase app registry.
+    import { getApp } from "https://www.gstatic.com/firebasejs/11.9.1/firebase-app.js";
+    import { getDatabase, ref, get, update, onValue } from "https://www.gstatic.com/firebasejs/11.9.1/firebase-database.js";
+    import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.9.1/firebase-auth.js";
     (function () {
       var NAMES = { jess: 'Jess', eesa: 'Eesa' };
       var ORDER = ['jess', 'eesa'];
@@ -2307,13 +2442,27 @@
 
       function $(id) { return document.getElementById(id); }
 
-      function waitForApp(done) {
-        var tries = 0;
-        var t = setInterval(function () {
-          tries++;
-          if (window.firebase && firebase.apps && firebase.apps.length) { clearInterval(t); done(); }
-          else if (tries > 300) { clearInterval(t); }
-        }, 100);
+      // The main module script runs first (document order) and calls
+      // initializeApp synchronously, so getApp() is normally ready at once.
+      // Retry briefly just in case, and log instead of silently giving up.
+      function initFirebase(triesLeft) {
+        var app;
+        try { app = getApp(); }
+        catch (e) {
+          if (triesLeft <= 0) { console.warn('gallery: Firebase app not available', e); return; }
+          setTimeout(function () { initFirebase(triesLeft - 1); }, 200);
+          return;
+        }
+        db = getDatabase(app);
+        onAuthStateChanged(getAuth(app), function (user) {
+          if (user && !authed) {
+            authed = true;
+            syncGallery();
+            onValue(ref(db, 'dailyHistory'), function (snap) { renderFromSnapshot(snap); });
+          }
+        });
+        var tab = document.querySelector('.nav-tab[data-page="daily"]');
+        if (tab) tab.addEventListener('click', function () { if (authed) syncGallery(); });
       }
 
       function start() {
@@ -2339,24 +2488,14 @@
             else if (dx > 50) goTo(index - 1);
           }, { passive: true });
         }
-        var app = firebase.app();
-        db = firebase.database(app);
-        firebase.auth(app).onAuthStateChanged(function (user) {
-          if (user && !authed) {
-            authed = true;
-            syncGallery();
-            db.ref('dailyHistory').on('value', function (snap) { renderFromSnapshot(snap); });
-          }
-        });
-        var tab = document.querySelector('.nav-tab[data-page="daily"]');
-        if (tab) tab.addEventListener('click', function () { if (authed) syncGallery(); });
+        initFirebase(10);
       }
 
       function syncGallery() {
         if (!db || syncing) return;
         syncing = true;
         var cur = monthKey(new Date());
-        db.ref('dailyHistory').once('value').then(function (snap) {
+        get(ref(db, 'dailyHistory')).then(function (snap) {
           var updates = {};
           snap.forEach(function (u) {
             u.forEach(function (day) {
@@ -2364,18 +2503,18 @@
             });
           });
           var keys = Object.keys(updates);
-          return keys.length ? db.ref('dailyHistory').update(updates) : null;
+          return keys.length ? update(ref(db, 'dailyHistory'), updates) : null;
         }).then(archiveCurrent).then(function () {
-          return db.ref('dailyHistory').once('value');
+          return get(ref(db, 'dailyHistory'));
         }).then(function (snap) {
           renderFromSnapshot(snap);
-        }).catch(function () { /* keep the gallery quiet on error */ }).then(function () { syncing = false; });
+        }).catch(function (err) { console.warn('gallery sync failed', err); }).then(function () { syncing = false; });
       }
 
       function archiveCurrent() {
         return Promise.all([
-          db.ref('quotes').once('value'),
-          db.ref('photos').once('value')
+          get(ref(db, 'quotes')),
+          get(ref(db, 'photos'))
         ]).then(function (res) {
           var quotes = res[0].val() || {};
           var photos = res[1].val() || {};
@@ -2409,7 +2548,7 @@
             }
             Object.keys(candidates).forEach(function (day) {
               var entry = candidates[day];
-              checks.push(db.ref('dailyHistory/' + uid + '/' + day).once('value').then(function (s) {
+              checks.push(get(ref(db, 'dailyHistory/' + uid + '/' + day)).then(function (s) {
                 var old = s.exists() ? (s.val() || {}) : null;
                 if (!old || (old.timestamp || 0) < entry.timestamp) {
                   writes[uid + '/' + day] = entry;
@@ -2418,7 +2557,7 @@
             });
           });
           return Promise.all(checks).then(function () {
-            return Object.keys(writes).length ? db.ref('dailyHistory').update(writes) : null;
+            return Object.keys(writes).length ? update(ref(db, 'dailyHistory'), writes) : null;
           });
         });
       }
@@ -2490,7 +2629,7 @@
         updatePosition();
       }
 
-      waitForApp(start);
+      start();
     })();
   </script>
 </body>
