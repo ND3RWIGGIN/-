@@ -1,6 +1,6 @@
 // alhadiqa service worker — caches the same-origin app shell only.
 // Firebase, Google Fonts and all other cross-origin requests are network-only.
-const CACHE_NAME = "alhadiqa-v8";
+const CACHE_NAME = "alhadiqa-v9";
 const APP_SHELL = [
   "./",
   "index.html",
